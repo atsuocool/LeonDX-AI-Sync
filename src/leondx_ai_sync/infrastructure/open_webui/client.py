@@ -39,6 +39,7 @@ class OpenWebUIAPIError(RuntimeError):
         status_code: int | None = None,
         diagnostic_response_json: Any = None,
         diagnostic_request_json_keys: tuple[str, ...] = (),
+        error_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.operation = operation
@@ -47,6 +48,7 @@ class OpenWebUIAPIError(RuntimeError):
         # v0.10.2 Knowledge-add HTTP 400 case and are sanitized before being stored.
         self.diagnostic_response_json = diagnostic_response_json
         self.diagnostic_request_json_keys = diagnostic_request_json_keys
+        self.error_code = error_code
 
 
 class OpenWebUIConnectionError(OpenWebUIAPIError):
@@ -399,6 +401,11 @@ class OpenWebUIClient:
                 status_code=response.status_code,
                 diagnostic_response_json=response_json,
                 diagnostic_request_json_keys=request_json_keys,
+                error_code=(
+                    "duplicate_content"
+                    if self._contains_duplicate_content(response_json)
+                    else None
+                ),
             )
 
         json_failed = False
@@ -444,6 +451,19 @@ class OpenWebUIClient:
             request_keys,
         )
         return sanitized, request_keys
+
+    @classmethod
+    def _contains_duplicate_content(cls, value: Any) -> bool:
+        """Classify the sanitized API detail without exposing it in the exception text."""
+
+        if isinstance(value, dict):
+            return any(cls._contains_duplicate_content(child) for child in value.values())
+        if isinstance(value, (list, tuple)):
+            return any(cls._contains_duplicate_content(child) for child in value)
+        if isinstance(value, str):
+            normalized = " ".join(value.lower().replace("_", " ").split())
+            return "duplicate content" in normalized
+        return False
 
     def _sanitize_diagnostic_value(self, value: Any) -> Any:
         if isinstance(value, dict):

@@ -20,9 +20,17 @@ class FakeRepository:
         self.added: list[tuple[str, str]] = []
         self.removed: list[tuple[str, str]] = []
         self.fail_remove_once = False
+        self.duplicate_on_create = False
 
     def create(self, path: Path, knowledge_id: str) -> str:
         self.created += 1
+        if self.duplicate_on_create:
+            raise OpenWebUIAPIError(
+                "safe",
+                operation="Knowledge file registration",
+                status_code=400,
+                error_code="duplicate_content",
+            )
         file_id = f"file-{self.created}"
         self.files[file_id] = True
         return file_id
@@ -92,6 +100,25 @@ def test_mapping_move_failure_is_retryable(tmp_path: Path) -> None:
     assert failed.pending_knowledge_id == "knowledge-2"
     assert service.run(retry_failed=True).moved == 1
     assert store.get("Group/note.md").knowledge_id == "knowledge-2"
+
+
+def test_duplicate_content_is_not_failed_or_retried(tmp_path: Path) -> None:
+    service, store, repo, root = setup(tmp_path)
+    note = root / "note.md"
+    note.write_text("existing content", encoding="utf-8")
+    repo.duplicate_on_create = True
+
+    result = service.run()
+    assert result.failed == 0
+    assert result.duplicate_content == 1
+    assert store.get("note.md").status == SyncStatus.DUPLICATE_CONTENT
+    assert store.counts().duplicate_content == 1
+
+    created_before_retry = repo.created
+    retry_result = service.run(retry_failed=True)
+    assert retry_result.failed == 0
+    assert retry_result.duplicate_content == 0
+    assert repo.created == created_before_retry
 
 
 def test_deletion_requires_both_confirmation_and_safety_limits(tmp_path: Path) -> None:

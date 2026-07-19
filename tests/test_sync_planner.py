@@ -33,3 +33,41 @@ def test_failed_requires_explicit_retry() -> None:
     failed = stored(status=SyncStatus.FAILED)
     assert build_plan((snapshot(),), (failed,))[0].action == SyncAction.SKIP
     assert build_plan((snapshot(),), (failed,), retry_failed=True)[0].action == SyncAction.RETRY
+
+
+def test_duplicate_is_not_retried_until_content_or_knowledge_changes() -> None:
+    duplicate = SyncItem(
+        "note.md",
+        "old",
+        10,
+        1,
+        "knowledge-1",
+        None,
+        SyncStatus.DUPLICATE_CONTENT,
+    )
+    unchanged = build_plan((snapshot("old"),), (duplicate,), retry_failed=True)[0]
+    assert unchanged.action == SyncAction.SKIP
+    assert unchanged.reason == "duplicate_content"
+    assert build_plan((snapshot("new"),), (duplicate,))[0].action == SyncAction.CREATE
+    assert (
+        build_plan((snapshot("old", "knowledge-2"),), (duplicate,))[0].action
+        == SyncAction.CREATE
+    )
+    pending_move_duplicate = SyncItem(
+        "note.md",
+        "old",
+        10,
+        1,
+        "knowledge-1",
+        "file-1",
+        SyncStatus.DUPLICATE_CONTENT,
+        pending_knowledge_id="knowledge-2",
+    )
+    assert (
+        build_plan(
+            (snapshot("old", "knowledge-2"),),
+            (pending_move_duplicate,),
+            retry_failed=True,
+        )[0].action
+        == SyncAction.SKIP
+    )

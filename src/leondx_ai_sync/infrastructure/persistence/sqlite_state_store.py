@@ -10,7 +10,7 @@ from pathlib import Path
 from leondx_ai_sync.domain.errors import StateStoreError
 from leondx_ai_sync.domain.models import StateCounts, SyncItem, SyncStatus, utc_now
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class SQLiteStateStore:
@@ -31,27 +31,13 @@ class SQLiteStateStore:
                     connection.execute(
                         "INSERT INTO schema_version(version) VALUES (?)", (SCHEMA_VERSION,)
                     )
-                elif row[0] != SCHEMA_VERSION:
+                    self._create_sync_items(connection)
+                elif row[0] == 1:
+                    self._migrate_v1_to_v2(connection)
+                elif row[0] == SCHEMA_VERSION:
+                    self._create_sync_items(connection)
+                else:
                     raise StateStoreError(f"状態DBのスキーマversion {row[0]}には対応していません")
-                connection.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS sync_items (
-                        relative_path TEXT PRIMARY KEY,
-                        sha256 TEXT NOT NULL,
-                        file_size INTEGER NOT NULL,
-                        modified_ns INTEGER NOT NULL,
-                        knowledge_id TEXT NOT NULL,
-                        open_webui_file_id TEXT,
-                        status TEXT NOT NULL CHECK(status IN
-                            ('synced', 'pending', 'failed', 'deleted_local')),
-                        last_synced_at TEXT,
-                        last_attempted_at TEXT,
-                        last_error_type TEXT,
-                        deleted_detected_at TEXT,
-                        pending_knowledge_id TEXT
-                    )
-                    """
-                )
                 connection.execute(
                     """
                     CREATE TABLE IF NOT EXISTS sync_runs (
@@ -65,6 +51,48 @@ class SQLiteStateStore:
             raise
         except (OSError, sqlite3.Error) as error:
             raise StateStoreError(f"状態DBを初期化できません: {self.path}") from error
+
+    @staticmethod
+    def _create_sync_items(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sync_items (
+                relative_path TEXT PRIMARY KEY,
+                sha256 TEXT NOT NULL,
+                file_size INTEGER NOT NULL,
+                modified_ns INTEGER NOT NULL,
+                knowledge_id TEXT NOT NULL,
+                open_webui_file_id TEXT,
+                status TEXT NOT NULL CHECK(status IN
+                    ('synced', 'pending', 'failed', 'duplicate_content', 'deleted_local')),
+                last_synced_at TEXT,
+                last_attempted_at TEXT,
+                last_error_type TEXT,
+                deleted_detected_at TEXT,
+                pending_knowledge_id TEXT
+            )
+            """
+        )
+
+    def _migrate_v1_to_v2(self, connection: sqlite3.Connection) -> None:
+        connection.execute("ALTER TABLE sync_items RENAME TO sync_items_v1")
+        self._create_sync_items(connection)
+        connection.execute(
+            """
+            INSERT INTO sync_items (
+                relative_path, sha256, file_size, modified_ns, knowledge_id,
+                open_webui_file_id, status, last_synced_at, last_attempted_at,
+                last_error_type, deleted_detected_at, pending_knowledge_id
+            )
+            SELECT
+                relative_path, sha256, file_size, modified_ns, knowledge_id,
+                open_webui_file_id, status, last_synced_at, last_attempted_at,
+                last_error_type, deleted_detected_at, pending_knowledge_id
+            FROM sync_items_v1
+            """
+        )
+        connection.execute("DROP TABLE sync_items_v1")
+        connection.execute("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -168,6 +196,7 @@ class SQLiteStateStore:
                 synced=rows.get("synced", 0),
                 pending=rows.get("pending", 0),
                 failed=rows.get("failed", 0),
+                duplicate_content=rows.get("duplicate_content", 0),
                 deleted_local=rows.get("deleted_local", 0),
                 last_success_at=success,
                 last_failure_at=failure,

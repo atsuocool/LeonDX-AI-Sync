@@ -192,6 +192,23 @@ def test_non_knowledge_add_error_never_captures_response_json() -> None:
     assert "must stay hidden" not in str(captured.value)
 
 
+def test_knowledge_add_duplicate_content_has_safe_machine_readable_code() -> None:
+    client = OpenWebUIClient(
+        "https://open-webui.example.test",
+        api_key="secret",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                400, json={"detail": "Duplicate content detected in knowledge"}
+            )
+        ),
+        max_retries=0,
+    )
+    with pytest.raises(OpenWebUIAPIError) as captured:
+        client.add_file_to_knowledge("knowledge-1", "file-1")
+    assert captured.value.error_code == "duplicate_content"
+    assert "Duplicate content" not in str(captured.value)
+
+
 def test_knowledge_add_response_json_is_not_written_at_normal_log_level(caplog) -> None:
     client = OpenWebUIClient(
         "https://open-webui.example.test",

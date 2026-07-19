@@ -40,6 +40,22 @@ def build_plan(
                     SyncAction.SKIP, snapshot.relative_path, snapshot, stored, "retry_required"
                 )
             )
+        elif (
+            stored is not None
+            and stored.status == SyncStatus.DUPLICATE_CONTENT
+            and stored.sha256 == snapshot.sha256
+            and snapshot.knowledge_id
+            in {stored.knowledge_id, stored.pending_knowledge_id}
+        ):
+            plan.append(
+                SyncPlanItem(
+                    SyncAction.SKIP,
+                    snapshot.relative_path,
+                    snapshot,
+                    stored,
+                    "duplicate_content",
+                )
+            )
         elif stored is None or not stored.open_webui_file_id:
             plan.append(SyncPlanItem(SyncAction.CREATE, snapshot.relative_path, snapshot, stored))
         elif stored.status == SyncStatus.FAILED and retry_failed:

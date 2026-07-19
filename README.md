@@ -162,6 +162,7 @@ API差異はinfrastructure層のclientへ集約しています。Knowledge一覧
 - 内容更新APIは物理ファイル置換を保証しません。
 - remote削除後もFile Managerに孤立ファイルが残る可能性があります。
 - `failed`は`sync --retry-failed`で再試行してください。
+- 既存Knowledgeを初めて同期する場合、同一内容がすでに登録されているとOpen WebUIから`Duplicate content`が返ることがあります。この場合は`duplicate_content`として記録され、`status`の`Duplicate`へ集計されます。失敗ではないため`sync --retry-failed`では再試行しません。ローカル内容またはKnowledge割り当てが変われば、通常の同期候補として再評価されます。
 - 401/403はAPIキーとKnowledge権限、404復旧失敗はOpen WebUIのversionとFile IDを確認してください。
 - Knowledge登録だけがHTTP 400になる場合は、一時的に`[logging] level = "DEBUG"`を設定すると、Knowledge addの400に限ってstatus code、APIキー等をマスクしたレスポンスJSON、送信JSONのキー名を確認できます。通常レベルではレスポンス本文を出力しません。DEBUGログにはサーバーの診断内容が含まれるため、共有前に内容を確認し、調査後はINFOへ戻してください。
 - DBスキーマ不一致や破損時は、DBをバックアップしてから原因を確認してください。DB削除はremoteデータを削除しませんが、対応関係を失うため自動再uploadは推奨しません。

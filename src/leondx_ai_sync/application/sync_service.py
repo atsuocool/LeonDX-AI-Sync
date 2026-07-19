@@ -72,9 +72,19 @@ class SyncService:
             try:
                 self._execute(planned, result, full=full, remote_delete=remote_delete)
             except (OpenWebUIAPIError, OSError, UnicodeError, SyncError) as error:
-                self._mark_failed(planned, type(error).__name__)
-                result.failed += 1
-                result.add_action(planned.relative_path, planned.action.value, "failed")
+                if (
+                    isinstance(error, OpenWebUIAPIError)
+                    and error.error_code == "duplicate_content"
+                ):
+                    self._mark_duplicate_content(planned)
+                    result.duplicate_content += 1
+                    result.add_action(
+                        planned.relative_path, planned.action.value, "duplicate_content"
+                    )
+                else:
+                    self._mark_failed(planned, type(error).__name__)
+                    result.failed += 1
+                    result.add_action(planned.relative_path, planned.action.value, "failed")
         if not dry_run:
             self.store.record_run(successful=result.failed == 0)
         return result
@@ -154,6 +164,10 @@ class SyncService:
                 self._mark_failed(planned, planned.reason)
                 result.failed += 1
                 result.add_action(planned.relative_path, action.value, "failed")
+                return
+            if planned.reason == "duplicate_content":
+                result.duplicate_content += 1
+                result.add_action(planned.relative_path, action.value, "duplicate_content")
                 return
             result.skipped += 1
             result.add_action(planned.relative_path, action.value, planned.reason or "skipped")
@@ -295,6 +309,31 @@ class SyncService:
                     error_type=error_type,
                 )
             )
+
+    def _mark_duplicate_content(self, planned) -> None:
+        if planned.current is None:
+            return
+        previous = planned.previous
+        if planned.action == SyncAction.MOVE and previous is not None:
+            self.store.upsert(
+                replace(
+                    previous,
+                    status=SyncStatus.DUPLICATE_CONTENT,
+                    last_attempted_at=utc_now(),
+                    last_error_type="duplicate_content",
+                    pending_knowledge_id=planned.current.knowledge_id,
+                )
+            )
+            return
+        self.store.upsert(
+            self._item(
+                planned.current,
+                previous,
+                status=SyncStatus.DUPLICATE_CONTENT,
+                file_id=previous.open_webui_file_id if previous else None,
+                error_type="duplicate_content",
+            )
+        )
 
     @staticmethod
     def _item(

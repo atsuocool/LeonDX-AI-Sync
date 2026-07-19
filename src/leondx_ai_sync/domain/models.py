@@ -48,6 +48,7 @@ class SyncStatus(StrEnum):
     SYNCED = "synced"
     PENDING = "pending"
     FAILED = "failed"
+    DUPLICATE_CONTENT = "duplicate_content"
     DELETED_LOCAL = "deleted_local"
 
 
@@ -115,6 +116,7 @@ class SyncResult:
     unchanged: int = 0
     skipped: int = 0
     failed: int = 0
+    duplicate_content: int = 0
     deleted_local: int = 0
     remote_deleted: int = 0
     actions: list[dict[str, str]] = field(default_factory=list)
@@ -128,6 +130,7 @@ class StateCounts:
     synced: int = 0
     pending: int = 0
     failed: int = 0
+    duplicate_content: int = 0
     deleted_local: int = 0
     last_success_at: str | None = None
     last_failure_at: str | None = None

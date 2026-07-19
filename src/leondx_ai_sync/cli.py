@@ -266,6 +266,7 @@ def _run_status(args, config: AppConfig) -> int:
         "synced": counts.synced,
         "pending": counts.pending,
         "failed": counts.failed,
+        "duplicate": counts.duplicate_content,
         "deleted_local": counts.deleted_local,
         "last_success_at": counts.last_success_at,
         "last_failure_at": counts.last_failure_at,
@@ -281,9 +282,16 @@ def _run_status(args, config: AppConfig) -> int:
     if args.json:
         print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
     else:
+        labels = {
+            "synced": "Synced",
+            "pending": "Pending",
+            "failed": "Failed",
+            "duplicate": "Duplicate",
+            "deleted_local": "Deleted local",
+        }
         for key, value in payload.items():
             if key != "items":
-                print(f"{key}: {value}")
+                print(f"{labels.get(key, key)}: {value}")
         for item in payload["items"]:
             print(f"{item['path']}\t{item['error_type']}\t{item['last_attempted_at']}")
     return 0
@@ -314,6 +322,7 @@ def _run_watch(args, config: AppConfig) -> int:
                         "unchanged",
                         "skipped",
                         "failed",
+                        "duplicate_content",
                         "deleted_local",
                         "remote_deleted",
                     ):
@@ -341,6 +350,7 @@ def _print_sync_result(result: SyncResult, *, as_json: bool, dry_run: bool) -> N
         "unchanged": result.unchanged,
         "skipped": result.skipped,
         "failed": result.failed,
+        "duplicate": result.duplicate_content,
         "deleted_local": result.deleted_local,
         "remote_deleted": result.remote_deleted,
         "dry_run": dry_run,
@@ -357,6 +367,7 @@ def _print_sync_result(result: SyncResult, *, as_json: bool, dry_run: bool) -> N
         ("Unchanged", "unchanged"),
         ("Skipped", "skipped"),
         ("Failed", "failed"),
+        ("Duplicate", "duplicate"),
         ("Deleted local", "deleted_local"),
         ("Remote deleted", "remote_deleted"),
     ):
