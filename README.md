@@ -4,6 +4,8 @@ Obsidian Vault内のMarkdownをOpen WebUI Knowledgeへ安全に差分同期す�
 
 v0.3ではv0.2の手動アップロードを維持し、SHA-256差分判定、SQLite状態管理、フォルダ別Knowledge割り当て、watchdog監視、retry/backoff、安全な削除確認を追加しました。v0.2の手動アップロードはOpen WebUI v0.10.2の実環境で確認済みですが、v0.3の更新・移動・削除・監視フローは実環境での追加確認が必要です。
 
+LeonDX AI Sync is an open-source CLI that synchronizes Obsidian Markdown knowledge into Open WebUI Knowledge with incremental synchronization, SHA-256 change detection, and SQLite-based state management.
+
 ## セットアップ
 
 ```bash
