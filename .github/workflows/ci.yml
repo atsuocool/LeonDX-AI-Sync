@@ -32,3 +32,6 @@ jobs:
 
       - name: Run tests
         run: pytest
+
+      - name: Build distributions
+        run: python -m build

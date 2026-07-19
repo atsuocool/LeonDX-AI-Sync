@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,13 @@ KNOWLEDGE_LIST_ENDPOINT = "/api/v1/knowledge/"
 KNOWLEDGE_DETAIL_ENDPOINT = "/api/v1/knowledge/{knowledge_id}"
 FILE_UPLOAD_ENDPOINT = "/api/v1/files/"
 FILE_PROCESS_STATUS_ENDPOINT = "/api/v1/files/{file_id}/process/status"
+FILE_DETAIL_ENDPOINT = "/api/v1/files/{file_id}"
+FILE_CONTENT_UPDATE_ENDPOINT = "/api/v1/files/{file_id}/data/content/update"
 KNOWLEDGE_FILE_ADD_ENDPOINT = "/api/v1/knowledge/{knowledge_id}/file/add"
+KNOWLEDGE_FILE_REMOVE_ENDPOINT = "/api/v1/knowledge/{knowledge_id}/file/remove"
+KNOWLEDGE_FILE_ADD_OPERATION = "Knowledge file registration"
+
+log = logging.getLogger(__name__)
 
 
 class OpenWebUIAPIError(RuntimeError):
@@ -30,10 +37,18 @@ class OpenWebUIAPIError(RuntimeError):
         *,
         operation: str,
         status_code: int | None = None,
+        diagnostic_response_json: Any = None,
+        diagnostic_request_json_keys: tuple[str, ...] = (),
+        error_code: str | None = None,
     ) -> None:
         super().__init__(message)
         self.operation = operation
         self.status_code = status_code
+        # Diagnostics are intentionally absent from str/repr. They are populated only for the
+        # v0.10.2 Knowledge-add HTTP 400 case and are sanitized before being stored.
+        self.diagnostic_response_json = diagnostic_response_json
+        self.diagnostic_request_json_keys = diagnostic_request_json_keys
+        self.error_code = error_code
 
 
 class OpenWebUIConnectionError(OpenWebUIAPIError):
@@ -53,6 +68,9 @@ class OpenWebUIClient:
         processing_timeout_seconds: float = 60.0,
         poll_interval_seconds: float = 0.5,
         transport: httpx.BaseTransport | None = None,
+        max_retries: int = 3,
+        retry_base_seconds: float = 1.0,
+        sleeper: Any = time.sleep,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
@@ -61,6 +79,9 @@ class OpenWebUIClient:
         self._processing_timeout_seconds = processing_timeout_seconds
         self._poll_interval_seconds = poll_interval_seconds
         self._transport = transport
+        self._max_retries = max_retries
+        self._retry_base_seconds = retry_base_seconds
+        self._sleeper = sleeper
 
     def __repr__(self) -> str:
         api_key = "<redacted>" if self._api_key else None
@@ -240,8 +261,51 @@ class OpenWebUIClient:
         self._request_json(
             "POST",
             KNOWLEDGE_FILE_ADD_ENDPOINT.format(knowledge_id=knowledge_id),
-            operation="Knowledge file registration",
+            operation=KNOWLEDGE_FILE_ADD_OPERATION,
             authenticated=True,
+            json={"file_id": file_id},
+        )
+
+    def file_exists(self, file_id: str) -> bool:
+        """Return False only when Open WebUI explicitly reports a missing remote file."""
+
+        file_id = self._validate_identifier(file_id, "File ID")
+        try:
+            self._request_json(
+                "GET",
+                FILE_DETAIL_ENDPOINT.format(file_id=file_id),
+                operation="remote file verification",
+                authenticated=True,
+            )
+        except OpenWebUIAPIError as error:
+            if error.status_code == 404:
+                return False
+            raise
+        return True
+
+    def update_file_content(self, file_id: str, content: str) -> None:
+        """Update extracted content and dependent embeddings, not physical file bytes."""
+
+        file_id = self._validate_identifier(file_id, "File ID")
+        self._request_json(
+            "POST",
+            FILE_CONTENT_UPDATE_ENDPOINT.format(file_id=file_id),
+            operation="file content update",
+            authenticated=True,
+            json={"content": content},
+        )
+
+    def remove_file_from_knowledge(self, knowledge_id: str, file_id: str) -> None:
+        """Remove only the Knowledge association; never globally delete the File object."""
+
+        knowledge_id = self._validate_identifier(knowledge_id, "Knowledge ID")
+        file_id = self._validate_identifier(file_id, "File ID")
+        self._request_json(
+            "POST",
+            KNOWLEDGE_FILE_REMOVE_ENDPOINT.format(knowledge_id=knowledge_id),
+            operation="Knowledge file removal",
+            authenticated=True,
+            params={"delete_file": "false"},
             json={"file_id": file_id},
         )
 
@@ -282,37 +346,64 @@ class OpenWebUIClient:
                 operation=operation,
             )
 
-        headers = {"Accept": "application/json", "User-Agent": "LeonDX-AI-Sync/0.2"}
+        headers = {"Accept": "application/json", "User-Agent": "LeonDX-AI-Sync/0.3"}
         if authenticated:
             headers["Authorization"] = f"Bearer {self._api_key}"
 
-        network_failed = False
-        try:
-            with httpx.Client(
-                timeout=self._timeout_seconds,
-                transport=self._transport,
-                follow_redirects=False,
-            ) as client:
-                response = client.request(
-                    method,
-                    f"{self._base_url}{endpoint}",
-                    headers=headers,
-                    **kwargs,
-                )
-        except httpx.HTTPError:
-            network_failed = True
+        response: httpx.Response | None = None
+        for attempt in range(self._max_retries + 1):
+            for file_spec in kwargs.get("files", {}).values():
+                if (
+                    isinstance(file_spec, tuple)
+                    and len(file_spec) >= 2
+                    and hasattr(file_spec[1], "seek")
+                ):
+                    file_spec[1].seek(0)
+            try:
+                with httpx.Client(
+                    timeout=self._timeout_seconds,
+                    transport=self._transport,
+                    follow_redirects=False,
+                ) as client:
+                    response = client.request(
+                        method,
+                        f"{self._base_url}{endpoint}",
+                        headers=headers,
+                        **kwargs,
+                    )
+            except httpx.TransportError:
+                if attempt >= self._max_retries:
+                    raise error_type(
+                        f"Open WebUIとの通信に失敗しました: {operation}",
+                        operation=operation,
+                    ) from None
+                self._sleeper(self._retry_base_seconds * (2**attempt))
+                continue
+            if (
+                response.status_code == 429 or response.status_code >= 500
+            ) and attempt < self._max_retries:
+                self._sleeper(self._retry_base_seconds * (2**attempt))
+                continue
+            break
 
-        if network_failed:
-            raise error_type(
-                f"Open WebUIとの通信に失敗しました: {operation}",
-                operation=operation,
-            )
+        if response is None:
+            raise error_type(f"Open WebUIとの通信に失敗しました: {operation}", operation=operation)
         if not response.is_success:
             message = self._status_error_message(operation, response.status_code)
+            response_json, request_json_keys = self._knowledge_add_diagnostics(
+                response,
+                operation=operation,
+                request_json=kwargs.get("json"),
+            )
             raise error_type(
                 message,
                 operation=operation,
                 status_code=response.status_code,
+                diagnostic_response_json=response_json,
+                diagnostic_request_json_keys=request_json_keys,
+                error_code=(
+                    "duplicate_content" if self._contains_duplicate_content(response_json) else None
+                ),
             )
 
         json_failed = False
@@ -328,6 +419,66 @@ class OpenWebUIClient:
                 status_code=response.status_code,
             )
         return payload
+
+    def _knowledge_add_diagnostics(
+        self,
+        response: httpx.Response,
+        *,
+        operation: str,
+        request_json: Any,
+    ) -> tuple[Any, tuple[str, ...]]:
+        """Capture sanitized details only for Knowledge-add HTTP 400 responses."""
+
+        if operation != KNOWLEDGE_FILE_ADD_OPERATION or response.status_code != 400:
+            return None, ()
+        try:
+            response_json = response.json()
+        except ValueError:
+            response_json = None
+        sanitized = self._sanitize_diagnostic_value(response_json)
+        request_keys = (
+            tuple(sorted(str(key) for key in request_json))
+            if isinstance(request_json, dict)
+            else ()
+        )
+        log.debug(
+            "Knowledge add HTTP 400 diagnostic: status_code=%s response_json=%r "
+            "request_json_keys=%s",
+            response.status_code,
+            sanitized,
+            request_keys,
+        )
+        return sanitized, request_keys
+
+    @classmethod
+    def _contains_duplicate_content(cls, value: Any) -> bool:
+        """Classify the sanitized API detail without exposing it in the exception text."""
+
+        if isinstance(value, dict):
+            return any(cls._contains_duplicate_content(child) for child in value.values())
+        if isinstance(value, (list, tuple)):
+            return any(cls._contains_duplicate_content(child) for child in value)
+        if isinstance(value, str):
+            normalized = " ".join(value.lower().replace("_", " ").split())
+            return "duplicate content" in normalized
+        return False
+
+    def _sanitize_diagnostic_value(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            sanitized: dict[str, Any] = {}
+            for key, child in value.items():
+                key_text = str(key)
+                normalized = key_text.lower().replace("-", "_")
+                if any(marker in normalized for marker in ("api_key", "token", "authorization")):
+                    sanitized[key_text] = "<redacted>"
+                else:
+                    sanitized[key_text] = self._sanitize_diagnostic_value(child)
+            return sanitized
+        if isinstance(value, list):
+            return [self._sanitize_diagnostic_value(child) for child in value]
+        if isinstance(value, str) and self._api_key:
+            return value.replace(self._api_key, "<redacted>")
+        return value
 
     @staticmethod
     def _status_error_message(operation: str, status_code: int) -> str:

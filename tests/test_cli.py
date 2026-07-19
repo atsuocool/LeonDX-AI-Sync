@@ -2,7 +2,8 @@ from pathlib import Path
 
 from leondx_ai_sync import cli
 from leondx_ai_sync.config import AppConfig
-from leondx_ai_sync.domain.models import Knowledge, KnowledgeRegistration
+from leondx_ai_sync.domain.models import Knowledge, KnowledgeRegistration, SyncItem, SyncStatus
+from leondx_ai_sync.infrastructure.persistence.sqlite_state_store import SQLiteStateStore
 
 
 class FakeOpenWebUIClient:
@@ -58,3 +59,36 @@ def test_upload_one_uses_configured_knowledge(monkeypatch, tmp_path: Path, capsy
     assert "Knowledge ID: knowledge-1" in output
     assert "File ID: file-1" in output
     assert "File: note.md" in output
+
+
+def test_version(capsys) -> None:
+    try:
+        cli.main(["--version"])
+    except SystemExit as error:
+        assert error.code == 0
+    assert capsys.readouterr().out.strip() == "leondx-ai-sync 0.3.0"
+
+
+def test_status_separates_failed_and_duplicate(monkeypatch, tmp_path: Path, capsys) -> None:
+    tmp_path.mkdir(exist_ok=True)
+    config = make_config(tmp_path)
+    store = SQLiteStateStore(config.state_db_path)
+    store.initialize()
+    for name in ("one.md", "two.md"):
+        store.upsert(
+            SyncItem(
+                name,
+                "a" * 64,
+                12,
+                123,
+                "knowledge-1",
+                None,
+                SyncStatus.DUPLICATE_CONTENT,
+            )
+        )
+    monkeypatch.setattr(cli, "load_config", lambda path: config)
+
+    assert cli.main(["status"]) == 0
+    output = capsys.readouterr().out
+    assert "Failed: 0" in output
+    assert "Duplicate: 2" in output
