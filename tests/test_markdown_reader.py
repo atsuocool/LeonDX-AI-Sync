@@ -49,3 +49,33 @@ def test_vault_symlink_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(VaultPathError, match="symlink"):
         MarkdownReader(linked_vault).scan()
+
+
+def test_get_markdown_accepts_only_safe_vault_markdown(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    markdown = vault / "folder" / "note.md"
+    markdown.parent.mkdir()
+    markdown.write_text("# Note", encoding="utf-8")
+
+    document = MarkdownReader(vault).get_markdown(Path("folder/note.md"))
+
+    assert document.absolute_path == markdown
+    assert document.relative_path == Path("folder/note.md")
+
+
+def test_get_markdown_rejects_vault_escape_and_obsidian(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    outside = tmp_path / "outside.md"
+    outside.write_text("outside", encoding="utf-8")
+    obsidian = vault / ".obsidian"
+    obsidian.mkdir()
+    internal = obsidian / "internal.md"
+    internal.write_text("internal", encoding="utf-8")
+
+    reader = MarkdownReader(vault)
+    with pytest.raises(VaultPathError, match="外側"):
+        reader.get_markdown(outside)
+    with pytest.raises(VaultPathError, match=".obsidian"):
+        reader.get_markdown(internal)

@@ -79,3 +79,49 @@ class MarkdownReader:
                 )
 
         return tuple(sorted(documents, key=lambda document: document.relative_path.as_posix()))
+
+    def get_markdown(self, markdown_file: str | Path) -> MarkdownDocument:
+        """Validate one Markdown path and ensure it remains inside the Vault."""
+
+        root = self.validate()
+        configured_root = self._configured_path.absolute()
+        candidate = Path(markdown_file).expanduser()
+        if not candidate.is_absolute():
+            candidate = configured_root / candidate
+        candidate = candidate.absolute()
+
+        try:
+            lexical_relative_path = candidate.relative_to(configured_root)
+        except ValueError as error:
+            raise VaultPathError("指定されたMarkdownはObsidian Vaultの外側です") from error
+
+        if ".obsidian" in lexical_relative_path.parts:
+            raise VaultPathError(".obsidian内のファイルはアップロードできません")
+        if candidate.suffix != ".md":
+            raise VaultPathError("アップロード対象は拡張子が.mdのファイルだけです")
+
+        current = configured_root
+        for part in lexical_relative_path.parts:
+            current /= part
+            if current.is_symlink():
+                raise VaultPathError(f"symlinkはアップロードできません: {lexical_relative_path}")
+
+        if not candidate.exists():
+            raise VaultPathError(f"Markdownファイルが存在しません: {lexical_relative_path}")
+        if not candidate.is_file():
+            raise VaultPathError(f"Markdownファイルではありません: {lexical_relative_path}")
+
+        try:
+            resolved = candidate.resolve(strict=True)
+            relative_path = resolved.relative_to(root)
+            size_bytes = resolved.stat().st_size
+        except (OSError, ValueError) as error:
+            raise VaultPathError(
+                f"Markdownファイルを安全に解決できません: {lexical_relative_path}"
+            ) from error
+
+        return MarkdownDocument(
+            absolute_path=resolved,
+            relative_path=relative_path,
+            size_bytes=size_bytes,
+        )
