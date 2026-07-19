@@ -1,12 +1,34 @@
 [vault]
-# 実際のVaultパスはconfig.tomlへ記載し、このファイルには記載しないでください。
+# 実際のVaultパスはconfig.tomlだけに記載し、公開リポジトリへ入れないでください。
 path = "/path/to/your/vault"
 
 [open_webui]
 base_url = "http://localhost:3000"
 health_path = "/health"
-# list-knowledgeで確認したIDを設定します。CLIの--knowledge-idでも上書きできます。
 knowledge_id = ""
+timeout_seconds = 10
+processing_timeout_seconds = 60
 
-# APIキーはここに記載できません。
+[sync]
+root = "20_AI_Knowledge"
+state_db = ".leondx-ai-sync/state.db"
+max_file_size_mb = 5
+sync_deletions = false
+debounce_seconds = 2
+max_retries = 3
+retry_base_seconds = 1
+deletion_max_count = 20
+deletion_max_ratio = 0.25
+
+# sync rootからの相対POSIXパスへ、1ファイルにつき1つのKnowledgeを割り当てます。
+[knowledge_mapping]
+# "Salesforce" = "salesforce-knowledge-id"
+# "HubSpot" = "hubspot-knowledge-id"
+# "RevOps" = "revops-knowledge-id"
+
+[logging]
+level = "INFO"
+# file = "logs/leondx-ai-sync.log"
+
+# APIキーはこのファイルへ記載できません。
 # 環境変数 LEONDX_OPEN_WEBUI_API_KEY を使用してください。

@@ -56,3 +56,48 @@ def test_api_key_in_toml_is_rejected(tmp_path: Path) -> None:
         load_config(config_path, environ={}, env_file=None)
 
     assert "must-not-be-accepted" not in str(error.value)
+
+
+def test_v02_config_remains_compatible_and_v03_environment_overrides(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text(
+        """
+[vault]
+path = "vault"
+[open_webui]
+base_url = "http://localhost:3000"
+knowledge_id = "default-id"
+processing_timeout_seconds = 70
+[sync]
+root = "AI"
+state_db = ".state/sync.db"
+max_retries = 2
+[knowledge_mapping]
+"Group" = "group-id"
+"Group/Nested" = "nested-id"
+""".strip(),
+        encoding="utf-8",
+    )
+    config = load_config(
+        config_path,
+        environ={
+            "LEONDX_SYNC_ROOT": "Override",
+            "LEONDX_STATE_DB": ".state/override.db",
+            "LEONDX_PROCESSING_TIMEOUT_SECONDS": "80",
+            "LEONDX_MAX_RETRIES": "4",
+        },
+        env_file=None,
+    )
+    assert config.sync_root.as_posix() == "Override"
+    assert config.state_db.as_posix() == ".state/override.db"
+    assert config.processing_timeout_seconds == 80
+    assert config.max_retries == 4
+    assert config.resolve_knowledge("Group/Nested/note.md") == "nested-id"
+    assert config.resolve_knowledge("group/note.md") == "default-id"
+
+
+def test_sync_paths_reject_traversal(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.toml"
+    config_path.write_text('[sync]\nroot = "../outside"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="相対POSIX"):
+        load_config(config_path, environ={}, env_file=None)

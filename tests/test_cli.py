@@ -58,3 +58,11 @@ def test_upload_one_uses_configured_knowledge(monkeypatch, tmp_path: Path, capsy
     assert "Knowledge ID: knowledge-1" in output
     assert "File ID: file-1" in output
     assert "File: note.md" in output
+
+
+def test_version(capsys) -> None:
+    try:
+        cli.main(["--version"])
+    except SystemExit as error:
+        assert error.code == 0
+    assert capsys.readouterr().out.strip() == "leondx-ai-sync 0.3.0"

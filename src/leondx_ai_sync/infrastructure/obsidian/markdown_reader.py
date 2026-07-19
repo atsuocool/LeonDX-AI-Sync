@@ -56,12 +56,18 @@ class MarkdownReader:
             directory_names[:] = sorted(
                 name
                 for name in directory_names
-                if name != ".obsidian" and not (current_path / name).is_symlink()
+                if not name.startswith(".") and not (current_path / name).is_symlink()
             )
 
             for file_name in sorted(file_names):
                 path = current_path / file_name
-                if path.is_symlink() or path.suffix != ".md":
+                if (
+                    path.is_symlink()
+                    or path.suffix != ".md"
+                    or file_name.startswith(".")
+                    or file_name.startswith("~")
+                    or file_name.endswith((".tmp", ".swp", "~"))
+                ):
                     continue
                 try:
                     size_bytes = path.stat().st_size

@@ -219,3 +219,9 @@ __marimo__/
 
 # LeonDX AI Sync local configuration
 config.toml
+.leondx-ai-sync/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+logs/
