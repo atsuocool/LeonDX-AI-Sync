@@ -1,0 +1,60 @@
+from pathlib import Path
+
+from leondx_ai_sync import cli
+from leondx_ai_sync.config import AppConfig
+from leondx_ai_sync.domain.models import Knowledge, KnowledgeRegistration
+
+
+class FakeOpenWebUIClient:
+    def check_health(self) -> bool:
+        return True
+
+    def get_version(self) -> str:
+        return "0.8.12"
+
+    def list_knowledge(self) -> tuple[Knowledge, ...]:
+        return (Knowledge(id="knowledge-1", name="Technical Notes", write_access=True),)
+
+    def register_markdown(self, markdown_file: Path, knowledge_id: str) -> KnowledgeRegistration:
+        assert markdown_file.name == "note.md"
+        return KnowledgeRegistration(
+            knowledge_id=knowledge_id,
+            file_id="file-1",
+            filename=markdown_file.name,
+        )
+
+
+def make_config(vault: Path) -> AppConfig:
+    return AppConfig(
+        vault_path=vault,
+        open_webui_base_url="https://open-webui.example.test",
+        open_webui_api_key="test-key",
+        open_webui_knowledge_id="knowledge-1",
+    )
+
+
+def test_inspect_and_list_commands(monkeypatch, tmp_path: Path, capsys) -> None:
+    monkeypatch.setattr(cli, "load_config", lambda path: make_config(tmp_path))
+    monkeypatch.setattr(cli, "_build_client", lambda config: FakeOpenWebUIClient())
+
+    assert cli.main(["inspect-open-webui"]) == 0
+    assert "Version: 0.8.12" in capsys.readouterr().out
+
+    assert cli.main(["list-knowledge"]) == 0
+    output = capsys.readouterr().out
+    assert "knowledge-1" in output
+    assert "Technical Notes" in output
+
+
+def test_upload_one_uses_configured_knowledge(monkeypatch, tmp_path: Path, capsys) -> None:
+    markdown = tmp_path / "note.md"
+    markdown.write_text("# Note", encoding="utf-8")
+    monkeypatch.setattr(cli, "load_config", lambda path: make_config(tmp_path))
+    monkeypatch.setattr(cli, "_build_client", lambda config: FakeOpenWebUIClient())
+
+    assert cli.main(["upload-one", "note.md"]) == 0
+
+    output = capsys.readouterr().out
+    assert "Knowledge ID: knowledge-1" in output
+    assert "File ID: file-1" in output
+    assert "File: note.md" in output

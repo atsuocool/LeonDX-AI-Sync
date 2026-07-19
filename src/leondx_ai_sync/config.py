@@ -28,6 +28,7 @@ class AppConfig:
     open_webui_base_url: str
     open_webui_health_path: str = "/health"
     open_webui_api_key: str | None = field(default=None, repr=False)
+    open_webui_knowledge_id: str | None = None
 
 
 _DEFAULT_VAULT_PATH = Path("vault")
@@ -35,7 +36,7 @@ _DEFAULT_OPEN_WEBUI_BASE_URL = "http://localhost:3000"
 _DEFAULT_OPEN_WEBUI_HEALTH_PATH = "/health"
 _TOP_LEVEL_KEYS = {"vault", "open_webui"}
 _VAULT_KEYS = {"path"}
-_OPEN_WEBUI_KEYS = {"base_url", "health_path"}
+_OPEN_WEBUI_KEYS = {"base_url", "health_path", "knowledge_id"}
 _FORBIDDEN_SECRET_KEYS = {"api_key", "token", "open_webui_api_key"}
 
 
@@ -55,6 +56,7 @@ def load_config(
     vault_base = Path.cwd()
     base_url = _DEFAULT_OPEN_WEBUI_BASE_URL
     health_path = _DEFAULT_OPEN_WEBUI_HEALTH_PATH
+    knowledge_id: str | None = None
 
     vault_config = data.get("vault", {})
     open_webui_config = data.get("open_webui", {})
@@ -66,6 +68,10 @@ def load_config(
         base_url = _require_string(open_webui_config["base_url"], "open_webui.base_url")
     if "health_path" in open_webui_config:
         health_path = _require_string(open_webui_config["health_path"], "open_webui.health_path")
+    if "knowledge_id" in open_webui_config:
+        knowledge_id = _optional_string(
+            open_webui_config["knowledge_id"], "open_webui.knowledge_id"
+        )
 
     environment = _load_environment(environ=environ, env_file=env_file)
     if value := environment.get("LEONDX_VAULT_PATH"):
@@ -75,6 +81,8 @@ def load_config(
         base_url = value
     if value := environment.get("LEONDX_OPEN_WEBUI_HEALTH_PATH"):
         health_path = value
+    if value := environment.get("LEONDX_OPEN_WEBUI_KNOWLEDGE_ID"):
+        knowledge_id = value.strip() or None
 
     api_key = environment.get("LEONDX_OPEN_WEBUI_API_KEY")
     if api_key is not None:
@@ -91,6 +99,7 @@ def load_config(
         open_webui_base_url=_validate_base_url(base_url),
         open_webui_health_path=_validate_health_path(health_path),
         open_webui_api_key=api_key,
+        open_webui_knowledge_id=knowledge_id,
     )
 
 
@@ -154,6 +163,12 @@ def _require_string(value: Any, field_name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{field_name} は空ではない文字列で指定してください")
     return value.strip()
+
+
+def _optional_string(value: Any, field_name: str) -> str | None:
+    if not isinstance(value, str):
+        raise ConfigError(f"{field_name} は文字列で指定してください")
+    return value.strip() or None
 
 
 def _validate_base_url(value: str) -> str:

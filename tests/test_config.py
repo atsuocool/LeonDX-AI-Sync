@@ -14,6 +14,7 @@ path = "vault-from-toml"
 
 [open_webui]
 base_url = "http://toml.example.test:3000"
+knowledge_id = "toml-knowledge"
 """.strip(),
         encoding="utf-8",
     )
@@ -24,6 +25,7 @@ base_url = "http://toml.example.test:3000"
             "LEONDX_VAULT_PATH": str(tmp_path / "vault-from-environment"),
             "LEONDX_OPEN_WEBUI_BASE_URL": "https://environment.example.test",
             "LEONDX_OPEN_WEBUI_API_KEY": "test-secret-value",
+            "LEONDX_OPEN_WEBUI_KNOWLEDGE_ID": "environment-knowledge",
         },
         env_file=None,
     )
@@ -32,6 +34,7 @@ base_url = "http://toml.example.test:3000"
     assert config.open_webui_base_url == "https://environment.example.test"
     assert config.open_webui_health_path == "/health"
     assert config.open_webui_api_key == "test-secret-value"
+    assert config.open_webui_knowledge_id == "environment-knowledge"
     assert "test-secret-value" not in repr(config)
 
 

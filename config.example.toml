@@ -5,6 +5,8 @@ path = "/path/to/your/vault"
 [open_webui]
 base_url = "http://localhost:3000"
 health_path = "/health"
+# list-knowledgeで確認したIDを設定します。CLIの--knowledge-idでも上書きできます。
+knowledge_id = ""
 
 # APIキーはここに記載できません。
 # 環境変数 LEONDX_OPEN_WEBUI_API_KEY を使用してください。
