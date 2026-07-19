@@ -1,0 +1,10 @@
+[vault]
+# 実際のVaultパスはconfig.tomlへ記載し、このファイルには記載しないでください。
+path = "/path/to/your/vault"
+
+[open_webui]
+base_url = "http://localhost:3000"
+health_path = "/health"
+
+# APIキーはここに記載できません。
+# 環境変数 LEONDX_OPEN_WEBUI_API_KEY を使用してください。
