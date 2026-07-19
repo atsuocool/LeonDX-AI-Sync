@@ -44,8 +44,7 @@ def build_plan(
             stored is not None
             and stored.status == SyncStatus.DUPLICATE_CONTENT
             and stored.sha256 == snapshot.sha256
-            and snapshot.knowledge_id
-            in {stored.knowledge_id, stored.pending_knowledge_id}
+            and snapshot.knowledge_id in {stored.knowledge_id, stored.pending_knowledge_id}
         ):
             plan.append(
                 SyncPlanItem(

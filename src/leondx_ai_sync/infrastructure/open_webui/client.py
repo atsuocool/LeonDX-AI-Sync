@@ -402,9 +402,7 @@ class OpenWebUIClient:
                 diagnostic_response_json=response_json,
                 diagnostic_request_json_keys=request_json_keys,
                 error_code=(
-                    "duplicate_content"
-                    if self._contains_duplicate_content(response_json)
-                    else None
+                    "duplicate_content" if self._contains_duplicate_content(response_json) else None
                 ),
             )
 

@@ -50,8 +50,7 @@ def test_duplicate_is_not_retried_until_content_or_knowledge_changes() -> None:
     assert unchanged.reason == "duplicate_content"
     assert build_plan((snapshot("new"),), (duplicate,))[0].action == SyncAction.CREATE
     assert (
-        build_plan((snapshot("old", "knowledge-2"),), (duplicate,))[0].action
-        == SyncAction.CREATE
+        build_plan((snapshot("old", "knowledge-2"),), (duplicate,))[0].action == SyncAction.CREATE
     )
     pending_move_duplicate = SyncItem(
         "note.md",

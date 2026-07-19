@@ -72,10 +72,7 @@ class SyncService:
             try:
                 self._execute(planned, result, full=full, remote_delete=remote_delete)
             except (OpenWebUIAPIError, OSError, UnicodeError, SyncError) as error:
-                if (
-                    isinstance(error, OpenWebUIAPIError)
-                    and error.error_code == "duplicate_content"
-                ):
+                if isinstance(error, OpenWebUIAPIError) and error.error_code == "duplicate_content":
                     self._mark_duplicate_content(planned)
                     result.duplicate_content += 1
                     result.add_action(
