@@ -36,3 +36,6 @@ def configure_logging(
         handler.setFormatter(formatter)
         handler.addFilter(redactor)
     logging.basicConfig(level=level, handlers=handlers, force=True)
+    application_logger = logging.getLogger("leondx_ai_sync")
+    application_logger.setLevel(level)
+    application_logger.propagate = True

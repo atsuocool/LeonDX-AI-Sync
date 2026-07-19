@@ -1,4 +1,5 @@
 import json
+import logging
 from pathlib import Path
 
 import httpx
@@ -8,6 +9,7 @@ from leondx_ai_sync.infrastructure.open_webui.client import (
     OpenWebUIAPIError,
     OpenWebUIClient,
 )
+from leondx_ai_sync.logging_config import configure_logging
 
 
 def test_inspect_list_and_register_markdown(tmp_path: Path) -> None:
@@ -129,3 +131,104 @@ def test_api_error_does_not_expose_api_key_or_response_body() -> None:
     assert secret not in str(captured.value)
     assert secret not in repr(captured.value)
     assert secret not in repr(client)
+
+
+def test_knowledge_add_400_exposes_only_sanitized_opt_in_diagnostics(caplog) -> None:
+    secret = "highly-sensitive-api-key"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content) == {"file_id": "file-1"}
+        return httpx.Response(
+            400,
+            json={
+                "detail": "vector processing failed",
+                "authorization": f"Bearer {secret}",
+                "nested": {"token": secret},
+            },
+        )
+
+    client = OpenWebUIClient(
+        "https://open-webui.example.test",
+        api_key=secret,
+        transport=httpx.MockTransport(handler),
+        max_retries=0,
+    )
+    logger_name = "leondx_ai_sync.infrastructure.open_webui.client"
+    with (
+        caplog.at_level(logging.DEBUG, logger=logger_name),
+        pytest.raises(OpenWebUIAPIError) as captured,
+    ):
+        client.add_file_to_knowledge("knowledge-1", "file-1")
+
+    error = captured.value
+    assert error.status_code == 400
+    assert error.diagnostic_request_json_keys == ("file_id",)
+    assert error.diagnostic_response_json == {
+        "detail": "vector processing failed",
+        "authorization": "<redacted>",
+        "nested": {"token": "<redacted>"},
+    }
+    assert "status_code=400" in caplog.text
+    assert "request_json_keys=('file_id',)" in caplog.text
+    assert "vector processing failed" in caplog.text
+    assert secret not in caplog.text
+    assert "vector processing failed" not in str(error)
+    assert "vector processing failed" not in repr(error)
+
+
+def test_non_knowledge_add_error_never_captures_response_json() -> None:
+    client = OpenWebUIClient(
+        "https://open-webui.example.test",
+        api_key="secret",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(400, json={"detail": "must stay hidden"})
+        ),
+        max_retries=0,
+    )
+    with pytest.raises(OpenWebUIAPIError) as captured:
+        client.list_knowledge()
+    assert captured.value.diagnostic_response_json is None
+    assert captured.value.diagnostic_request_json_keys == ()
+    assert "must stay hidden" not in str(captured.value)
+
+
+def test_knowledge_add_response_json_is_not_written_at_normal_log_level(caplog) -> None:
+    client = OpenWebUIClient(
+        "https://open-webui.example.test",
+        api_key="secret",
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(400, json={"detail": "debug-only detail"})
+        ),
+        max_retries=0,
+    )
+    logger_name = "leondx_ai_sync.infrastructure.open_webui.client"
+    with caplog.at_level(logging.INFO, logger=logger_name), pytest.raises(OpenWebUIAPIError):
+        client.add_file_to_knowledge("knowledge-1", "file-1")
+    assert "debug-only detail" not in caplog.text
+
+
+def test_configure_logging_debug_emits_knowledge_add_diagnostic(capsys) -> None:
+    secret = "diagnostic-secret"
+    client = OpenWebUIClient(
+        "https://open-webui.example.test",
+        api_key=secret,
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                400,
+                json={"detail": "real-config diagnostic", "token": secret},
+            )
+        ),
+        max_retries=0,
+    )
+    try:
+        configure_logging("DEBUG", api_key=secret)
+        with pytest.raises(OpenWebUIAPIError):
+            client.add_file_to_knowledge("knowledge-1", "file-1")
+        output = capsys.readouterr().err
+        assert "DEBUG Knowledge add HTTP 400 diagnostic" in output
+        assert "status_code=400" in output
+        assert "response_json={'detail': 'real-config diagnostic', 'token': '<redacted>'}" in output
+        assert "request_json_keys=('file_id',)" in output
+        assert secret not in output
+    finally:
+        configure_logging("WARNING")

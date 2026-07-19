@@ -163,6 +163,7 @@ API差異はinfrastructure層のclientへ集約しています。Knowledge一覧
 - remote削除後もFile Managerに孤立ファイルが残る可能性があります。
 - `failed`は`sync --retry-failed`で再試行してください。
 - 401/403はAPIキーとKnowledge権限、404復旧失敗はOpen WebUIのversionとFile IDを確認してください。
+- Knowledge登録だけがHTTP 400になる場合は、一時的に`[logging] level = "DEBUG"`を設定すると、Knowledge addの400に限ってstatus code、APIキー等をマスクしたレスポンスJSON、送信JSONのキー名を確認できます。通常レベルではレスポンス本文を出力しません。DEBUGログにはサーバーの診断内容が含まれるため、共有前に内容を確認し、調査後はINFOへ戻してください。
 - DBスキーマ不一致や破損時は、DBをバックアップしてから原因を確認してください。DB削除はremoteデータを削除しませんが、対応関係を失うため自動再uploadは推奨しません。
 
 GUI、常駐サービス化、複数Vault、逆同期、1ファイルの複数Knowledge登録は未実装です。

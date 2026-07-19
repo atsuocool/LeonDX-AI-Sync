@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,9 @@ FILE_DETAIL_ENDPOINT = "/api/v1/files/{file_id}"
 FILE_CONTENT_UPDATE_ENDPOINT = "/api/v1/files/{file_id}/data/content/update"
 KNOWLEDGE_FILE_ADD_ENDPOINT = "/api/v1/knowledge/{knowledge_id}/file/add"
 KNOWLEDGE_FILE_REMOVE_ENDPOINT = "/api/v1/knowledge/{knowledge_id}/file/remove"
+KNOWLEDGE_FILE_ADD_OPERATION = "Knowledge file registration"
+
+log = logging.getLogger(__name__)
 
 
 class OpenWebUIAPIError(RuntimeError):
@@ -33,10 +37,16 @@ class OpenWebUIAPIError(RuntimeError):
         *,
         operation: str,
         status_code: int | None = None,
+        diagnostic_response_json: Any = None,
+        diagnostic_request_json_keys: tuple[str, ...] = (),
     ) -> None:
         super().__init__(message)
         self.operation = operation
         self.status_code = status_code
+        # Diagnostics are intentionally absent from str/repr. They are populated only for the
+        # v0.10.2 Knowledge-add HTTP 400 case and are sanitized before being stored.
+        self.diagnostic_response_json = diagnostic_response_json
+        self.diagnostic_request_json_keys = diagnostic_request_json_keys
 
 
 class OpenWebUIConnectionError(OpenWebUIAPIError):
@@ -249,7 +259,7 @@ class OpenWebUIClient:
         self._request_json(
             "POST",
             KNOWLEDGE_FILE_ADD_ENDPOINT.format(knowledge_id=knowledge_id),
-            operation="Knowledge file registration",
+            operation=KNOWLEDGE_FILE_ADD_OPERATION,
             authenticated=True,
             json={"file_id": file_id},
         )
@@ -378,10 +388,17 @@ class OpenWebUIClient:
             raise error_type(f"Open WebUIとの通信に失敗しました: {operation}", operation=operation)
         if not response.is_success:
             message = self._status_error_message(operation, response.status_code)
+            response_json, request_json_keys = self._knowledge_add_diagnostics(
+                response,
+                operation=operation,
+                request_json=kwargs.get("json"),
+            )
             raise error_type(
                 message,
                 operation=operation,
                 status_code=response.status_code,
+                diagnostic_response_json=response_json,
+                diagnostic_request_json_keys=request_json_keys,
             )
 
         json_failed = False
@@ -397,6 +414,53 @@ class OpenWebUIClient:
                 status_code=response.status_code,
             )
         return payload
+
+    def _knowledge_add_diagnostics(
+        self,
+        response: httpx.Response,
+        *,
+        operation: str,
+        request_json: Any,
+    ) -> tuple[Any, tuple[str, ...]]:
+        """Capture sanitized details only for Knowledge-add HTTP 400 responses."""
+
+        if operation != KNOWLEDGE_FILE_ADD_OPERATION or response.status_code != 400:
+            return None, ()
+        try:
+            response_json = response.json()
+        except ValueError:
+            response_json = None
+        sanitized = self._sanitize_diagnostic_value(response_json)
+        request_keys = (
+            tuple(sorted(str(key) for key in request_json))
+            if isinstance(request_json, dict)
+            else ()
+        )
+        log.debug(
+            "Knowledge add HTTP 400 diagnostic: status_code=%s response_json=%r "
+            "request_json_keys=%s",
+            response.status_code,
+            sanitized,
+            request_keys,
+        )
+        return sanitized, request_keys
+
+    def _sanitize_diagnostic_value(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            sanitized: dict[str, Any] = {}
+            for key, child in value.items():
+                key_text = str(key)
+                normalized = key_text.lower().replace("-", "_")
+                if any(marker in normalized for marker in ("api_key", "token", "authorization")):
+                    sanitized[key_text] = "<redacted>"
+                else:
+                    sanitized[key_text] = self._sanitize_diagnostic_value(child)
+            return sanitized
+        if isinstance(value, list):
+            return [self._sanitize_diagnostic_value(child) for child in value]
+        if isinstance(value, str) and self._api_key:
+            return value.replace(self._api_key, "<redacted>")
+        return value
 
     @staticmethod
     def _status_error_message(operation: str, status_code: int) -> str:
